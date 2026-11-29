@@ -1,0 +1,80 @@
+services:
+  geth:
+    image: ethereum/client-go:v1.14.12
+    container_name: eth-geth
+    restart: unless-stopped
+    command:
+      - --datadir=/data
+      - --networkid=32382
+      - --http
+      - --http.addr=0.0.0.0
+      - --http.port=8545
+      - --http.api=eth,net,web3
+      - --http.corsdomain=*
+      - --authrpc.addr=0.0.0.0
+      - --authrpc.port=8551
+      - --authrpc.vhosts=*
+      - --authrpc.jwtsecret=/secrets/jwt.hex
+      - --nodiscover
+      - --syncmode=full
+    ports:
+      - "127.0.0.1:8545:8545"   # JSON-RPC exposé uniquement en local
+    volumes:
+      - ./data/geth:/data
+      - ./secrets/jwt.hex:/secrets/jwt.hex:ro
+    networks:
+      - eth-net
+
+  lighthouse-bn:
+    image: sigp/lighthouse:v6.0.1
+    container_name: eth-lighthouse-bn
+    restart: unless-stopped
+    depends_on:
+      - geth
+    command:
+      - lighthouse
+      - bn
+      - --testnet-dir=/config
+      - --datadir=/data
+      - --execution-endpoint=http://geth:8551
+      - --execution-jwt=/secrets/jwt.hex
+      - --http
+      - --http-address=0.0.0.0
+      - --http-port=5052
+      - --enr-address=127.0.0.1
+      - --disable-peer-scoring
+      - --allow-insecure-genesis-sync
+      - --subscribe-all-subnets
+    ports:
+      - "127.0.0.1:5052:5052"   # Beacon REST API locale
+    volumes:
+      - ./data/lighthouse-bn:/data
+      - ./generated/metadata:/config:ro
+      - ./secrets/jwt.hex:/secrets/jwt.hex:ro
+    networks:
+      - eth-net
+
+  lighthouse-vc:
+    image: sigp/lighthouse:v6.0.1
+    container_name: eth-lighthouse-vc
+    restart: unless-stopped
+    depends_on:
+      - lighthouse-bn
+    command:
+      - lighthouse
+      - vc
+      - --testnet-dir=/config
+      - --validators-dir=/validators/keys
+      - --secrets-dir=/validators/secrets
+      - --beacon-nodes=http://lighthouse-bn:5052
+      - --init-slashing-protection
+      - --suggested-fee-recipient=0x123463a4B065722E99115D6c222f267d9cABb524
+    volumes:
+      - ./generated/validator_keys:/validators
+      - ./generated/metadata:/config:ro
+    networks:
+      - eth-net
+
+networks:
+  eth-net:
+    driver: bridge
