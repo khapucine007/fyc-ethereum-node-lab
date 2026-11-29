@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Empêche Git Bash (Windows/MSYS2) de réécrire les chemins de volumes Docker (/data, /config...)
+export MSYS_NO_PATHCONV=1
+
 echo "[1/5] Nettoyage et création des répertoires..."
-rm -rf ./data ./secrets ./generated
+docker run --rm -v "$(pwd):/workspace" alpine sh -c "rm -rf /workspace/data /workspace/secrets /workspace/generated"
 mkdir -p ./data/geth ./data/lighthouse-bn ./data/lighthouse-vc ./secrets ./generated
 
 echo "[2/5] Génération du secret JWT partagé (32 octets hex)..."
@@ -15,10 +18,10 @@ docker run --rm \
   -v "$(pwd)/config/values.env:/config/values.env:ro" \
   ethpandaops/ethereum-genesis-generator:master all
 
-# Compatibilité Lighthouse v6 (les versions récentes du générateur utilisent SLOT_DURATION_MS)
-if ! grep -q '^SECONDS_PER_SLOT:' ./generated/metadata/config.yaml; then
-  echo "SECONDS_PER_SLOT: 12" >> ./generated/metadata/config.yaml
-fi
+# Compatibilité Lighthouse v6 (patch exécuté via Docker pour éviter les soucis de droits root sur Linux)
+docker run --rm \
+  -v "$(pwd)/generated/metadata:/metadata" \
+  alpine sh -c "grep -q '^SECONDS_PER_SLOT:' /metadata/config.yaml || echo 'SECONDS_PER_SLOT: 12' >> /metadata/config.yaml"
 
 echo "[4/5] Génération des keystores validateurs (eth2-val-tools)..."
 MNEMONIC=$(grep 'mnemonic:' ./generated/metadata/mnemonics.yaml | head -n1 | sed -E 's/.*mnemonic:[[:space:]]*"([^"]+)".*/\1/')
